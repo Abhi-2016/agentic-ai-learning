@@ -344,12 +344,29 @@ Orchestrator (Claude) reads history + context → decides next action
 - [x] `eval_orchestrator.py` — 5 synthetic scenarios, checks routing action accuracy ✅
 - [x] Orchestrator routing fix — explicit priority order (P1→P2→P3) + `TOTAL_HISTORY_ENTRIES` injection ✅
 - [x] `AGENT_DESIGN_DOC.md` — architecture, memory model, decision logic, failure modes, PM decision trail ✅
-- [ ] End-to-end interview story
+- [x] End-to-end interview story ✅
 
 **Key findings:**
 - Orchestrator accuracy: 60% WARN → 100% PASS after routing fix
 - Root causes: overlapping conditions (Scenario C) + LLM arithmetic error on history summary (Scenario E)
 - Fix principle: sequential decision rules eliminate LLM conflict resolution; pre-computed integers eliminate counting errors
+
+**End-to-end interview story (Week 4 capstone):**
+
+> *"Walk me through an AI system you built and how you evaluated it."*
+
+I built a four-agent PM Interview Coach — an orchestrator, a question generator, an answer evaluator, and a topic suggester. The orchestrator reads session history and decides what to do next: ask on a specific topic, delegate topic selection to the analyser, or end the session.
+
+When I evaluated the orchestrator against five synthetic scenarios with ground-truth expected decisions, it scored 60%. Two scenarios failed. I diagnosed two root causes:
+
+1. **Overlapping conditions** — the system prompt listed routing rules that could both fire simultaneously. The LLM resolved the ambiguity by picking whichever action felt more useful — not the one the spec intended.
+2. **LLM arithmetic error** — I was asking the LLM to count total history entries from a summary that showed all seven topics. It counted topic lines (7) instead of actual attempts (3), and triggered the wrong branch.
+
+The fix was surgical: rewrite the system prompt with explicit sequential priorities (P1 → P2 → P3, stop at first match), and inject total entry count as a pre-computed integer rather than asking the LLM to derive it.
+
+Result: 60% WARN → 100% PASS.
+
+**The PM insight:** In LLM-based systems, the specification is the code. A vague spec doesn't produce a compiler error — it produces plausible-looking output that's subtly wrong. Before debugging behaviour, ask whether you specified the behaviour clearly enough to expect it.
 
 ### Week 5 — MCP: The New Integration Standard (and Its Limits) ⏳
 Model Context Protocol — Anthropic's open standard for connecting agents to tools. Becoming the "USB-C for agent tools" as major SaaS providers publish MCP servers. But it comes with a real tradeoff: loading a large tool catalogue burns thousands of tokens before the agent does anything useful, and model performance degrades with 50+ tools in context.
