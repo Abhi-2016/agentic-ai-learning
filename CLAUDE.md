@@ -309,7 +309,7 @@ For this research accuracy tool, attribution > synthesis. The eval is the instru
 | 2 | Evals (grounding, factuality, completeness, efficiency) | ✅ Complete |
 | 3 | Agent 2: Multi-agent PM Interview Coach | ✅ Complete |
 | 3B | LLM orchestrator with dynamic routing | ✅ Complete |
-| 4 | Meta-evals + Agent Design Doc + interview story | ⏳ In progress |
+| 4 | Meta-evals + Agent Design Doc + interview story | ✅ Complete |
 
 **Quizzes passed:**
 - Quiz 0: Chatbot vs. agent ✅
@@ -342,6 +342,7 @@ For this research accuracy tool, attribution > synthesis. The eval is the instru
 | `interview_coach/eval_orchestrator.py` | Meta-eval: orchestrator accuracy test (5 scenarios, 80% threshold) | ✅ |
 | `interview_coach/coach.py` | Orchestrator routing fix — explicit priority order + TOTAL_HISTORY_ENTRIES injection | ✅ |
 | `interview_coach/AGENT_DESIGN_DOC.md` | Agent Design Doc — architecture, memory, decision logic, failure modes, PM decisions | ✅ |
+| End-to-end interview story | Structured narrative synthesising Week 4 work — diagnosis, fix, result, PM reflection | ✅ |
 
 **Key findings (Week 4):**
 - Agent B consistency: PASS (variance=0, all 5 runs scored 3/5 — temperature=0 confirmed working)
@@ -351,6 +352,42 @@ For this research accuracy tool, attribution > synthesis. The eval is the instru
   - Scenario E: LLM miscounted history entries by summing per-topic aggregates in summary text
 - Fix: explicit priority order (P1→P2→P3, stop at first match) + `TOTAL_HISTORY_ENTRIES` as pre-computed integer
 - After fix: 100% PASS (5/5 scenarios correct)
+
+**End-to-End Interview Story (Week 4 capstone):**
+
+> *Answer to: "Walk me through an AI system you built and how you evaluated it."*
+
+**Setup**
+I built a PM Interview Coach — a four-agent system that quizzes someone on agentic AI concepts and adapts based on their performance history. The system has four agents: an orchestrator that reads session history and decides what to do next; a question generator that produces calibrated questions on a given topic; an evaluator that scores answers 1–5 with specific feedback; and a topic suggester that analyses all-time history to find the learner's weakest area. The orchestrator is the brain — it decides whether to ask a question on a specific topic, delegate topic selection to the analyser, or end the session. Everything flows through it.
+
+**The problem**
+When I went to evaluate the orchestrator, I wrote five synthetic test scenarios — each with a clearly correct expected decision — and measured routing accuracy. It scored 60%. Two scenarios failed. That's not a fluke — that's a systematic failure in the routing logic. And it matters because if the orchestrator routes to the wrong action, the learner practises the wrong thing. The whole coaching loop breaks.
+
+**Diagnosis (the centrepiece)**
+Two separate root causes.
+
+The first: overlapping conditions with no priority order. The original system prompt said "use suggest_topic when history has 5+ entries" and "use ask_on_topic when there's a clear weak spot." Those conditions weren't mutually exclusive. When both fired simultaneously, the LLM had no instruction for which one wins — so it resolved the ambiguity by picking the action that felt more immediately useful.
+
+The second: arithmetic delegated to an LLM. The prompt included a history summary showing all seven topics — some with scores, some labelled "never attempted." I was asking the LLM to count total attempts from that summary. It counted the topic lines instead of the actual attempts — arrived at 7, triggered the wrong branch.
+
+Both failures are the same underlying problem: I was asking the LLM to reason about things I could have specified precisely.
+
+**The fix**
+Two surgical changes. For the priority problem: rewrote the system prompt with explicit sequential priorities — P1, check first; P2, check next; P3, the default. "Stop at the first one that applies." No ambiguity about ordering, no overlapping conditions. For the counting problem: pre-computed the count in Python and injected it as a plain integer (`TOTAL_HISTORY_ENTRIES: N`). Removed the counting task from the LLM entirely.
+
+The principle behind both: remove ambiguity at the specification layer. Don't patch downstream — fix how you're giving instructions upstream.
+
+**Result**
+60% → 100%. All five scenarios passed. But 100% on five synthetic scenarios doesn't mean production-ready — it means the routing logic handles the key failure modes I identified. More scenarios, adversarial inputs, and consistency checks before trusting it at scale.
+
+**PM reflection**
+With LLM-based systems, the specification is the code — the system prompt is the logic. If your spec is vague, you don't get a compiler error. You get plausible-looking output that's subtly wrong. The discipline shift: before you debug behaviour, ask whether you specified the behaviour clearly enough to expect it. In both failures here, the answer was no.
+
+**Key follow-up hooks:**
+- "Why an LLM orchestrator instead of Python?" → Python router can't reason about history — it can only apply fixed rules. The tradeoff: you have to specify precisely what you want.
+- "How did you design the eval scenarios?" → Coverage-driven: one scenario per major branch in the routing logic. Not exhaustive — sufficient to catch systematic failures.
+- "What would you do next?" → More scenarios, adversarial inputs, consistency eval at temperature > 0, failure mode audit on the evaluator agent.
+- "What's the difference between an eval and a test?" → A test checks for regression. An eval measures quality of a judgment call — correctness, not just execution.
 
 **Known debt:** System prompts in all 4 agents were generated by Claude — to be rewritten by Abhishek before Week 5.
 
