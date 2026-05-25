@@ -23,6 +23,7 @@ from dotenv import load_dotenv
 load_dotenv()  # loads .env from project root into os.environ
 
 from tools import TOOLS, dispatch_tool, get_saved_notes, clear_scratchpad
+from mcp_tool_filter import filter_tools
 
 # ── Config ───────────────────────────────────────────────────────────────────
 
@@ -53,6 +54,17 @@ def run_agent(topic: str) -> str:
 
     client = anthropic.Anthropic()
     system_prompt = load_system_prompt()
+
+    # ── Tool filter (Week 5) ──────────────────────────────────────────────────
+    # Before the loop starts, filter the catalogue to only tools needed for
+    # this specific query. Saves tokens on every subsequent agent call and
+    # tightens the security surface — the agent can't call tools it doesn't need.
+    print(f"\n  Filtering tool catalogue for: \"{topic}\"...", file=sys.stderr)
+    active_tools = filter_tools(topic, TOOLS)
+    if not active_tools:
+        # Never leave the agent with no tools — fall back to the full catalogue
+        active_tools = TOOLS
+        print("  [filter] No tools selected — falling back to full catalogue", file=sys.stderr)
 
     # ── Context window (temporary memory) ────────────────────────────────────
     # This list IS the agent's short-term memory.
@@ -91,7 +103,7 @@ def run_agent(topic: str) -> str:
             model=MODEL,
             max_tokens=4096,
             system=system_prompt,
-            tools=TOOLS,           # The LLM sees tool descriptions — not the functions
+            tools=active_tools,    # Filtered subset — only tools needed for this query
             messages=messages
         )
 

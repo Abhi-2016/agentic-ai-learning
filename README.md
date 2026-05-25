@@ -368,13 +368,20 @@ Result: 60% WARN → 100% PASS.
 
 **The PM insight:** In LLM-based systems, the specification is the code. A vague spec doesn't produce a compiler error — it produces plausible-looking output that's subtly wrong. Before debugging behaviour, ask whether you specified the behaviour clearly enough to expect it.
 
-### Week 5 — MCP: The New Integration Standard (and Its Limits) ⏳
-Model Context Protocol — Anthropic's open standard for connecting agents to tools. Becoming the "USB-C for agent tools" as major SaaS providers publish MCP servers. But it comes with a real tradeoff: loading a large tool catalogue burns thousands of tokens before the agent does anything useful, and model performance degrades with 50+ tools in context.
-- [ ] What MCP is and why it matters as a product governance decision
-- [ ] The token problem: tool sprawl and context cost
-- [ ] Mitigation approaches: tool filtering, namespacing, A2A delegation, minimal tool sets
-- [ ] Add MCP-connected tools to Research Synthesizer; measure token cost vs. custom tools
-- [ ] Tool call accuracy as a new eval dimension
+### Week 5 — MCP: The New Integration Standard (and Its Limits) ✅
+Model Context Protocol — Anthropic's open standard for connecting agents to tools. "USB-C for agent tools": any MCP-compliant tool works with any MCP-compliant agent, without custom integration code. But loading a full tool catalogue burns tokens and degrades model tool selection quality.
+
+**Built:**
+- `tools_mcp.py` — connects to two MCP servers (`server-everything`, `server-filesystem`) via raw JSON-RPC over subprocess. No `mcp` Python package needed — rewrote using stdlib `subprocess` + `json` for Python 3.9 compatibility.
+- `token_cost.py` — measured schema token overhead using `client.messages.count_tokens()`. Result: 3 custom tools = 1,071 tokens; 27 MCP tools = 4,134 tokens (3.9×). At 60 MCP tools: ~9,186 tokens per agent call before a single user message is read.
+- `mcp_tool_filter.py` — LLM-as-filter (Haiku) that reads the current query and the tool catalogue, and returns only the tools clearly needed. System prompt written by Abhishek.
+- `agent.py` updated — filter runs before the ReAct loop; `active_tools` replaces the full `TOOLS` catalogue.
+
+**Key findings:**
+- The token overhead is real and measurable — 3.9× more tokens for MCP vs. hand-crafted schemas
+- The filter correctly selected all 3 tools for a research query and 0 tools for a summarise-notes query (none of the 3 tools were needed for that task)
+- One Haiku filter call saves ~3,000 tokens on every subsequent iteration — it pays for itself immediately
+- Full agent run with filter active: 2 searches, 4 reads, 11 saves, 6 iterations — same efficiency as the Week 1 baseline
 
 ### Week 6 — Production Reliability & Trajectory Evals ⏳
 The "reliability cliff" — agents that pass testing degrade in production. Output evals catch wrong answers; trajectory evals catch wrong reasoning paths.
@@ -446,6 +453,9 @@ main (stable — always working)
 | #19 | `feature/week5-9-roadmap-docs` | Weeks 5–9 added to learning roadmap |
 | #20 | `feature/week3b-llm-orchestrator` | Week 3B: LLM orchestrator + Agent C + rubric rewrite |
 | #22 | `feature/week4-meta-evals` | Orchestrator routing fix (60%→100%) + Agent Design Doc |
+| #23 | `feature/week4-docs-sync` | Post-merge docs sync through Week 4 |
+| #24 | `feature/week4-interview-story` | End-to-end interview story; Week 4 marked complete |
+| #25 | `feature/week5-mcp-tools` | MCP tools + token cost comparison + tool filter; Week 5 complete |
 
 ---
 
