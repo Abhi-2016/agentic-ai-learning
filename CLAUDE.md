@@ -220,72 +220,22 @@ research-synthesizer/
 
 ## Key Design Decisions (and Why)
 
-### Why the system prompt is a `.txt` file, not hardcoded
-Abhishek wrote this prompt himself as a learning exercise (not generated). Keeping it as a separate file means it can be iterated on without touching Python — the same way a PM would own the prompt without owning the engineering.
-
-### Why `scratchpad.json` instead of a vector DB
-Simplicity and inspectability. At this stage of learning, being able to open `scratchpad.json` and read exactly what the agent saved matters more than retrieval performance. A vector DB is Week 3+ territory.
-
-### Why Tavily via `requests` not the Tavily SDK
-Transparency. Direct HTTP calls make the API contract explicit — you can see exactly what's sent and returned. SDK abstractions hide this, which is the opposite of what a learning project needs.
-
-### Why truncate `read_page_contents` to 8000 chars
-Full pages can be 50,000–200,000 characters. Feeding that raw into the context window consumes most of the agent's token budget on a single page. 8000 chars (~2000 tokens) is enough to evaluate relevance and extract key findings.
-
-### Why `MAX_ITERATIONS = 20`
-Hard ceiling to prevent runaway loops during development. The agent completed its first real run in ~6 iterations.
-
-### Why the agent gets sent back if it stops early
-The stopping condition in `agent.py` verifies the scratchpad independently of the LLM's self-report. LLMs can become overconfident and stop early — the system catches it. This is the "trust but verify" pattern.
-
-### Why `.env` via python-dotenv instead of `export`
-Exporting keys per session is error-prone and easy to forget. `python-dotenv` reads `.env` at import time, injecting values into `os.environ` before any tool or API call. The `.env` file is gitignored by `*.env` pattern. `.env.example` is committed so any future collaborator knows exactly what keys are needed.
-
-### Why citation format is enforced in the system prompt (not the eval)
-The agent generated 3+ citation styles in the same paper — named attribution, footnote-style, end-of-paragraph grouping. Each new format required a regex patch in the eval. That is the wrong layer to fix.
-
-Rule: fix the generation layer (system prompt), not the inspection layer (eval). One citation standard upstream means both evals work without code changes. Every patch in the eval is a symptom of a missing standard upstream.
-
-The enforced format: `([Author, Year](URL))` inline at the end of every cited sentence.
-
-### Why Eval 4 only counts search + read calls (not save_note) against efficiency
-`save_note` is only called when the agent determines a source is strong — it is the desired outcome, not overhead. Penalising it would punish quality. `search_web` and `read_page_contents` are the exploration calls where waste actually shows up (duplicate searches, pages that yield nothing saved).
-
-Baseline = 6: 3 searches + 3 reads. Formula: `efficiency = composite_quality / (external_calls / 6)`.
-
-### Why the Week 3B orchestrator is an LLM, not Python
-The Python router in Week 3 works because the flow is fixed: question → answer → evaluate → save → repeat. No reasoning needed to decide that sequence.
-
-Week 3B adds history-aware routing — the orchestrator reads all past sessions and decides what topic to focus on next. Python can read the JSON file, but it can only apply fixed rules ("if score < 3, repeat"). An LLM orchestrator reasons about patterns: "ReAct scores are improving but stopping conditions are consistently weak — target that gap." That's the distinction:
-
-> **Python routes by rules. An LLM orchestrator routes by reasoning.**
-
-### Why Agent C (Topic Suggester) is separate from the orchestrator
-The orchestrator is a session manager — it sees the current turn and decides the next move. Agent C is a pattern analyser — it looks across all historical sessions to find consistent weak spots. Different scope, different job.
-
-The orchestrator delegates to Agent C when it decides deep analysis is needed, rather than doing pattern analysis itself every turn. This keeps each agent's responsibility narrow:
-
-| Agent | Scope | Input | Output |
-|---|---|---|---|
-| Orchestrator (LLM) | Session manager | Current turn + recent history | action, topic, reason |
-| Agent A | Question generator | Topic + learner context | One question |
-| Agent B | Answer evaluator | Question + answer | Score + feedback |
-| Agent C | Pattern analyser | Full all-time history | Suggested topic + reason |
-
-### Why the orchestrator reads CLAUDE.md, not Agent A
-Agent A's job is to generate questions — not fetch context. If Agent A read the plan file, it would violate single responsibility and make the system harder to debug (you wouldn't know what context each agent actually received). The orchestrator reads CLAUDE.md once at startup, extracts the Learning Progress Tracker section, and passes it as a parameter to every `generate_question()` call. This keeps Agent A stateless and the context chain inspectable.
-
-### Why the evaluator rubric has explicit calibration notes
-LLM judges default to the harshest interpretation of ambiguous rubric boundaries. "Incomplete" meant "wrong" to the judge even when an answer was correct but brief. Calibration notes attached to the rubric resolve the ambiguity at the source — same principle as fixing the generation layer instead of patching the eval. The 4→5 boundary now requires an explicit "without X, you'd lose Y" framing — a structural signal rather than a vague tone criterion.
-
-### Why the system prompt has a LANGUAGE DISCIPLINE section (verbatim constraint)
-The agent produced fluent, readable prose that paraphrased and elaborated beyond what sources actually said. "Only state facts from your notes" was insufficient — the agent still synthesised plausible language. Adding "use the exact language from your notes" improved the factuality eval from 67% WARN to 100% PASS.
-
-The tradeoff is **synthesis vs. attribution**:
-- **Attribution** — model repeats source language. Low risk. Eval-verifiable.
-- **Synthesis** — model connects ideas to form new claims. Higher risk. Cannot be verified against any scratchpad entry. Every fluent transition ("taken together, these findings suggest...") is synthesis.
-
-For this research accuracy tool, attribution > synthesis. The eval is the instrument that measures where you land. This is a deliberate PM decision, not an engineering one.
+| Decision | What | Why |
+|---|---|---|
+| System prompt format | Stored as `system_prompt.txt`, not hardcoded in Python | Separates PM ownership from engineering — Abhishek can iterate the prompt without touching code. Same pattern a PM would use in production. |
+| Persistent memory store | `scratchpad.json` flat file, not a vector DB | Simplicity and inspectability — you can open it and read exactly what the agent saved. Vector DB retrieval performance is irrelevant at this learning stage. |
+| Web search implementation | Tavily via raw `requests`, not the Tavily SDK | Transparency — direct HTTP calls make the API contract explicit (what's sent, what's returned). SDK abstractions hide this, opposite of what a learning project needs. |
+| Page content truncation | `read_page_contents` capped at 8,000 chars | Full pages are 50,000–200,000 chars. Feeding that raw would consume most of the token budget on a single page. 8,000 chars (~2,000 tokens) is enough to evaluate relevance and extract key findings. |
+| Iteration ceiling | `MAX_ITERATIONS = 20` | Hard safety ceiling to prevent runaway loops during development. Agent completes in ~6 iterations in practice. |
+| Stopping condition verification | Agent is sent back if it self-reports done but scratchpad has < 3 sources | LLMs can become overconfident and stop early. The system verifies the scratchpad independently of the LLM's self-report. Trust but verify. |
+| API key loading | `python-dotenv` reads `.env` at import time, not `export` in shell | Exporting per session is error-prone and easy to forget. `python-dotenv` injects keys into `os.environ` automatically before any tool call. `.env` is gitignored; `.env.example` is committed. |
+| Citation format enforcement | Standard enforced in system prompt (`([Author, Year](URL))`), not the eval | Agent produced 3+ citation styles in the same paper — each required a regex patch in the eval. That's the wrong layer to fix. Fix the generation layer (system prompt), not the inspection layer (eval). |
+| Efficiency eval scope | Only `search_web` and `read_page_contents` count against efficiency — not `save_note` | `save_note` is the desired outcome (the agent judged a source strong enough to keep). Penalising it would punish quality. Waste shows up in exploration calls, not saves. |
+| Week 3B orchestrator type | LLM orchestrator, not Python router | Python can only apply fixed rules ("if score < 3, repeat"). An LLM orchestrator reasons about patterns across history ("ReAct improving but stopping conditions consistently weak — target that"). Python routes by rules; LLM routes by reasoning. |
+| Agent C scope | Topic Suggester is a separate agent, not part of the orchestrator | The orchestrator is a session manager (current turn). Agent C is a pattern analyser (all-time history). Different scope, different job — single responsibility principle applied to LLMs. |
+| Context loading ownership | Orchestrator reads `CLAUDE.md` at startup and passes context to Agent A — Agent A does not fetch it | Agent A's job is question generation, not context fetching. Centralising reads in the orchestrator keeps Agent A stateless and every agent's context auditable. |
+| Evaluator rubric calibration | Rubric has explicit calibration notes on ambiguous score boundaries | LLM judges default to the harshest interpretation of vague boundaries. "Incomplete" was scored as "wrong." Calibration notes resolve ambiguity at the source — same principle as fixing upstream, not patching downstream. |
+| Verbatim language constraint | System prompt has a LANGUAGE DISCIPLINE section requiring exact source language | Agent produced fluent prose that paraphrased and elaborated beyond what sources said. "Only state facts from your notes" was insufficient. Adding "use exact language from your notes" moved factuality eval from 67% WARN to 100% PASS. |
 
 ---
 
